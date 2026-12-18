@@ -129,6 +129,14 @@ flowchart LR
 
 ## 快速开始
 
+### Docker Compose 部署条件
+
+[部署编排](./deploy/docker-compose.yaml) 启动 PostgreSQL、Redis、老架构机器人和 WebUI。从空环境部署时，先准备数据库基础结构、功能依赖和 WebUI 访问入口。
+
+- **PostgreSQL 初始化。** Compose 挂载的 [数据库脚本](./script/migrations) 是面向已有库的增量迁移。按默认编排启动空数据卷时，第 001 条迁移会因缺少 `betago` schema 而失败。仅创建 schema 仍会在第 008 条迁移因缺少 `betago.function_enablings` 而失败。先准备完整的老架构数据库基础结构，再执行增量迁移。
+- **外部依赖与凭据。** 配置飞书应用和方舟模型凭据。OpenSearch 提供历史消息检索、话题召回和群统计，MinIO 和网易云 API 按媒体与音乐功能配置。启用[梗知识参考召回](./docs/architecture/meme-references.md)时，还需要配置 Milvus 并完成首次语料发布。
+- **WebUI 访问。** 示例依赖同一 Docker 网络中的外部 Traefik 转发。直接在宿主机访问时，为 `webui` 配置宿主端口，例如仅绑定到 `127.0.0.1`。环境变量和鉴权设置见[部署说明](./deploy/README.md)。
+
 ### 1. 环境准备
 
 建议至少准备以下依赖：
