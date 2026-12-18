@@ -185,9 +185,9 @@ var runtimeBehaviors = map[string]RuntimeBehavior{
 		AllowCompatibleOutput: true,
 		Approval: &ApprovalBehavior{
 			ResultKey:         "image_get_result",
-			PlaceholderOutput: "已发起审批，等待确认后发送图片素材卡片。",
+			PlaceholderOutput: "已发起审批，等待确认后发送一页图片或表情包素材。",
 			ApprovalType:      "capability",
-			ApprovalTitle:     "审批发送图片素材卡片",
+			ApprovalTitle:     "审批发送素材列表",
 		},
 	},
 	"config_list": {

@@ -9,6 +9,7 @@ import (
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/infrastructure/lark_dal/larkmsg"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/infrastructure/llmusage"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/infrastructure/otel"
+	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/larkforward"
 	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/xcommand"
 	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/xhandler"
 	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
@@ -90,14 +91,23 @@ func (r *ReplyChatOperator) Run(ctx context.Context, event *larkim.P2MessageRece
 
 	defer withProgressReaction(ctx, *event.Event.Message.MessageId)()
 
-	msg := larkmsg.PreGetTextMsg(ctx, event).GetText()
-	msg = larkmsg.TrimAtMsg(ctx, msg)
-
 	// 记录回复
 	decider := ratelimit.GetDecider()
 	decider.RecordReply(ctx, *event.Event.Message.ChatId, ratelimit.TriggerTypeMention)
-	err = xcommand.BindCLI(handlers.Chat)(ctx, event, meta, strings.Split(msg, " ")...)
+	err = xcommand.BindCLI(handlers.Chat)(ctx, event, meta, replyChatCLIArgs(ctx, event)...)
 	addDoneReactionIfNeeded(ctx, *event.Event.Message.MessageId, meta)
 
 	return
+}
+
+func replyChatCLIArgs(ctx context.Context, event *larkim.P2MessageReceiveV1) []string {
+	if event != nil && event.Event != nil && event.Event.Message != nil &&
+		event.Event.Message.MessageType != nil && *event.Event.Message.MessageType == larkforward.Type {
+		// The quoted text stays in the event as chat input; its contents cannot
+		// select live CLI options such as context suppression or reasoning mode.
+		return nil
+	}
+	msg := larkmsg.PreGetTextMsg(ctx, event).GetText()
+	msg = larkmsg.TrimAtMsg(ctx, msg)
+	return strings.Split(msg, " ")
 }
