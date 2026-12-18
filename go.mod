@@ -15,7 +15,7 @@ require (
 	github.com/eko/gocache/lib/v4 v4.4.0
 	github.com/eko/gocache/store/go_cache/v4 v4.2.10
 	github.com/enescakir/emoji v1.0.0
-	github.com/go-ego/gse v1.3.1
+	github.com/go-ego/gse v1.3.3
 	github.com/go-openapi/runtime v0.34.0
 	github.com/go-resty/resty/v2 v2.17.2
 	github.com/gotify/go-api-client/v2 v2.0.4
