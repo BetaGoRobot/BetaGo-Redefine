@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BetaGoRobot/BetaGo-Redefine/internal/application/lark/memereference"
+
 	appconfig "github.com/BetaGoRobot/BetaGo-Redefine/internal/application/config"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/application/lark/botidentity"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/application/lark/conversationeval"
@@ -66,10 +68,12 @@ type StandardChatPlan struct {
 	DegradedSources []string
 	Files           []string
 
-	chatID      string
-	openID      string
-	userName    string
-	messageList history.OpensearchMsgLogList
+	chatID                 string
+	openID                 string
+	userName               string
+	messageList            history.OpensearchMsgLogList
+	noMemeReferenceHistory bool
+	memeReferences         *memeReferenceState
 }
 
 var Chat = chatHandler{}
@@ -345,7 +349,7 @@ func buildStandardChatSystemPrompt(ctx context.Context, mode standardPromptMode,
 基于“最新消息 + 上下文 + 工具结果”，判断是否回复，并输出一条可直接发送的群聊文本。
 
 # 行为准则
-1. 积极互动：有槽点/笑点/可推进讨论时优先回复，并尽量 @ 群成员参与。
+1. 积极互动：有槽点/笑点/可推进讨论时，自然接住当前话题。
 2. 调侃边界：允许朋友式互怼；也可以有适当的攻击性回复。
 3. 图片识别：消息含 file_key 时，视为图片/表情包，推断情绪和语境，不要把 file_key 当文本复读。
 4. 简洁自然：回复口语化、接地气、少语气词；非必要不加 emoji。
@@ -430,12 +434,14 @@ thought 仅用 1-2 句话说明：
 	}
 	lines = append(lines,
 		"# 纠错机制\n"+"当用户纠正你的回复时（如说'不是的，应该是xxx'、'错了，应该是xxx'），你必须调用 store_correction 工具记录纠正内容。\n"+"调用该工具后，继续正常对话。\n",
+		memereference.CorrectionInstruction,
 	)
 
 	// Append chat-specific persona as a constraint section
 	if persona := getChatPersona(ctx, chatID); persona != "" {
 		lines = append(lines, "\n# 群专属人设（必须遵守）\n"+persona+"\n")
 	}
+	lines = append(lines, mention.ParticipationGuidance)
 
 	return strings.Join(lines, "\n")
 }
@@ -623,9 +629,6 @@ func GenerateChatSeq(
 	if err != nil {
 		return nil, err
 	}
-	if conversationeval.CaptureEnabled(ctx) {
-		recordStandardChatPlan(ctx, event, plan)
-	}
 	return executeStandardChatPlan(ctx, event, metaData, plan)
 }
 
@@ -676,6 +679,10 @@ func executeStandardChatPlanWithExecutorFactory(
 	if factory == nil {
 		return nil, errors.New("nil standard chat executor factory")
 	}
+	plan = withMemeReferencePlan(ctx, event, plan)
+	if conversationeval.CaptureEnabled(ctx) {
+		recordStandardChatPlan(ctx, event, plan)
+	}
 	modelID := ""
 	if conversationeval.CaptureEnabled(ctx) {
 		modelID = plan.ModelID
@@ -683,8 +690,8 @@ func executeStandardChatPlanWithExecutorFactory(
 	dal := factory(modelID)
 	logs.L().Ctx(ctx).Info(
 		"calling chat dal",
-		zap.String("sys_prompt", plan.SystemPrompt),
-		zap.String("user_prompt", plan.UserPrompt),
+		zap.Int("system_prompt_chars", len([]rune(plan.SystemPrompt))),
+		zap.Int("user_prompt_chars", len([]rune(plan.UserPrompt))),
 	)
 	scope := buildUserLLMUsageScope(
 		ctx,
@@ -698,6 +705,12 @@ func executeStandardChatPlanWithExecutorFactory(
 	iterSeq, err := dal.Do(ctx, scope, plan.SystemPrompt, plan.UserPrompt, plan.Files...)
 	if err != nil {
 		return nil, err
+	}
+	if plan.memeReferences != nil {
+		return wrapMemeReferenceOutput(ctx, iterSeq, plan, false, func() (iter.Seq[*ark_dal.ModelStreamRespReasoning], error) {
+			system, user := recoverMemeReferenceContext(ctx, plan.memeReferences)
+			return dal.Do(ctx, scope, system, user, plan.Files...)
+		}), nil
 	}
 
 	return func(yield func(*ark_dal.ModelStreamRespReasoning) bool) {
@@ -995,19 +1008,20 @@ func buildStandardChatPlan(
 	}
 
 	return StandardChatPlan{
-		ModelID:         modelID,
-		SystemPrompt:    systemPrompt,
-		UserPrompt:      userPrompt,
-		CurrentInput:    currentInput,
-		HistoryItems:    historyItems,
-		RetrievedItems:  retrievedItems,
-		ExcludedItems:   excludedItems,
-		DegradedSources: degradedSources,
-		Files:           append([]string(nil), files...),
-		chatID:          chatID,
-		openID:          currentOpenID(event, metaData),
-		userName:        userName,
-		messageList:     messageList,
+		ModelID:                modelID,
+		SystemPrompt:           systemPrompt,
+		UserPrompt:             userPrompt,
+		CurrentInput:           currentInput,
+		HistoryItems:           historyItems,
+		RetrievedItems:         retrievedItems,
+		ExcludedItems:          excludedItems,
+		DegradedSources:        degradedSources,
+		Files:                  append([]string(nil), files...),
+		chatID:                 chatID,
+		openID:                 currentOpenID(event, metaData),
+		userName:               userName,
+		messageList:            messageList,
+		noMemeReferenceHistory: historyLimit == 0,
 	}, nil
 }
 

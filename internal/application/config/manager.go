@@ -592,7 +592,7 @@ func (m *Manager) getIntFromToml(key ConfigKey) int {
 		}
 		return cfg.RateConfig.IntentFallbackRate
 	case KeyIntentReplyThreshold:
-		if cfg.RateConfig == nil {
+		if cfg.RateConfig == nil || cfg.RateConfig.IntentReplyThreshold <= 0 {
 			return m.getDefaultInt(key)
 		}
 		return cfg.RateConfig.IntentReplyThreshold
@@ -698,7 +698,7 @@ func (m *Manager) getDefaultInt(key ConfigKey) int {
 	case KeyIntentFallbackRate:
 		return 10
 	case KeyIntentReplyThreshold:
-		return 70
+		return 90
 	default:
 		return 0
 	}
