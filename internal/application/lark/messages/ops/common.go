@@ -11,6 +11,7 @@ import (
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/infrastructure/lark_dal/larkchat"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/infrastructure/lark_dal/larkmsg"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/xmodel"
+	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/larkforward"
 	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/logs"
 	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/xerror"
 	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/xhandler"
@@ -59,6 +60,10 @@ func messageConfigAccessor(ctx context.Context, event *larkim.P2MessageReceiveV1
 }
 
 func isCommandMessage(ctx context.Context, event *larkim.P2MessageReceiveV1) bool {
+	if event != nil && event.Event != nil && event.Event.Message != nil &&
+		event.Event.Message.MessageType != nil && *event.Event.Message.MessageType == larkforward.Type {
+		return false
+	}
 	return command.LarkRootCommand.IsCommand(ctx, messageText(ctx, event))
 }
 

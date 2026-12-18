@@ -14,9 +14,10 @@ func TestSendMessageToolSpecGuidesMentionsSparingly(t *testing.T) {
 	for _, want := range []string{
 		"<at user_id=\"open_id\">姓名</at>",
 		"@姓名",
-		"只有在需要某个具体成员响应",
-		"普通群通知不要一上来就 @",
-		"只是延续当前对话，不必为了点名而强行 @",
+		"默认直接表达内容",
+		"不为了称呼、接梗或拉人参与而 @ 或点名",
+		"用户明确要求通知指定成员",
+		"通知任务确实要求特定成员行动",
 	} {
 		if !strings.Contains(desc, want) {
 			t.Fatalf("desc = %q, want contain %q", desc, want)
