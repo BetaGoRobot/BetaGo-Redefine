@@ -15,11 +15,14 @@ import (
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/application/lark/conversationeval"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/application/lark/luckinaction"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/application/lark/messages"
+	"github.com/BetaGoRobot/BetaGo-Redefine/internal/application/lark/mutestate"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/application/lark/reaction"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/infrastructure/lark_dal/larkmsg"
+	"github.com/BetaGoRobot/BetaGo-Redefine/internal/infrastructure/larkeventstore"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/infrastructure/otel"
 
 	cardactionproto "github.com/BetaGoRobot/BetaGo-Redefine/pkg/cardaction"
+	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/larkforward"
 	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/logs"
 	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/utils"
 	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/xhandler"
@@ -48,6 +51,7 @@ type messageRunner interface {
 // 和超时约束。
 type HandlerSet struct {
 	messageProcessor       messageRunner
+	forwardedResolver      func(context.Context, *larkim.P2MessageReceiveV1) (*larkim.P2MessageReceiveV1, error)
 	reactionProcessor      *xhandler.Processor[larkim.P2MessageReactionCreatedV1, xhandler.BaseMetaData]
 	messageExecutor        taskSubmitter
 	reactionExecutor       taskSubmitter
@@ -64,6 +68,7 @@ var (
 // processor / executor 组合。
 type HandlerSetOptions struct {
 	MessageProcessor       messageRunner
+	ForwardedResolver      func(context.Context, *larkim.P2MessageReceiveV1) (*larkim.P2MessageReceiveV1, error)
 	ReactionProcessor      *xhandler.Processor[larkim.P2MessageReactionCreatedV1, xhandler.BaseMetaData]
 	MessageExecutor        taskSubmitter
 	ReactionExecutor       taskSubmitter
@@ -76,6 +81,7 @@ type HandlerSetOptions struct {
 func NewHandlerSet(options HandlerSetOptions) *HandlerSet {
 	handlerSet := &HandlerSet{
 		messageProcessor:       messages.Handler,
+		forwardedResolver:      larkmsg.ExpandForwardedEvent,
 		reactionProcessor:      reaction.Handler,
 		messageExecutor:        options.MessageExecutor,
 		reactionExecutor:       options.ReactionExecutor,
@@ -84,6 +90,9 @@ func NewHandlerSet(options HandlerSetOptions) *HandlerSet {
 	}
 	if options.MessageProcessor != nil {
 		handlerSet.messageProcessor = options.MessageProcessor
+	}
+	if options.ForwardedResolver != nil {
+		handlerSet.forwardedResolver = options.ForwardedResolver
 	}
 	if options.ReactionProcessor != nil {
 		handlerSet.reactionProcessor = options.ReactionProcessor
@@ -116,13 +125,31 @@ func (h *HandlerSet) submitMessageProcessor(ctx context.Context, msgID string, e
 		return nil
 	}
 	run := func(taskCtx context.Context) error {
-		h.messageProcessor.Run(taskCtx, event)
+		resolved := event
+		if event != nil && event.Event != nil && event.Event.Message != nil &&
+			event.Event.Message.MessageType != nil && *event.Event.Message.MessageType == larkforward.Type {
+			resolver := h.forwardedResolver
+			if resolver == nil {
+				resolver = larkmsg.ExpandForwardedEvent
+			}
+			var err error
+			resolved, err = resolver(taskCtx, event)
+			if err != nil {
+				return fmt.Errorf("resolve merged-forward event: %w", err)
+			}
+			if resolved == nil || resolved.Event == nil || resolved.Event.Message == nil {
+				return fmt.Errorf("resolve merged-forward event: resolver returned no message")
+			}
+		}
+		h.messageProcessor.Run(taskCtx, resolved)
 		return nil
 	}
 	if h.messageExecutor == nil {
 		// nil executor 只作为遗留路径和测试回退。生产装配应始终提供受控执行器。
 		go func() {
-			_ = run(backgroundCtx)
+			if err := run(backgroundCtx); err != nil {
+				logs.L().Ctx(backgroundCtx).Error("message processor failed", zap.String("msg_id", msgID), zap.Error(err))
+			}
 		}()
 		return nil
 	}
@@ -162,6 +189,7 @@ func (h *HandlerSet) MessageV2Handler(ctx context.Context, event *larkim.P2Messa
 		attribute.String("sender.open_id", utils.AddrOrNil(event.Event.Sender.SenderId.OpenId)),
 	)
 	senderOpenID := botidentity.MessageSenderOpenID(event)
+	larkeventstore.Default().ObserveMessage(ctx, larkeventstore.CurrentScope(), utils.AddrOrNil(event.Event.Message.MessageId), utils.AddrOrNil(event.Event.Message.ChatId), false)
 
 	if isOutDated(*event.Event.Message.CreateTime) {
 		span.AddEvent("message.skipped", trace.WithAttributes(attribute.String("reason", "outdated")))
@@ -185,19 +213,31 @@ func (h *HandlerSet) MessageV2Handler(ctx context.Context, event *larkim.P2Messa
 // MessageReactionHandler 通过受控 reaction 执行器处理表情 / reaction 事件。
 func (h *HandlerSet) MessageReactionHandler(ctx context.Context, event *larkim.P2MessageReactionCreatedV1) (err error) {
 	ctx, span := otel.StartEntry(ctx, "lark.reaction.handle")
+	if event == nil || event.Event == nil || event.Event.MessageId == nil {
+		span.End()
+		return nil
+	}
 	defer larkmsg.RecoverMsg(ctx, *event.Event.MessageId)
 	defer span.End()
 	defer otel.RecordErrorPtr(span, &err)
 	span.SetAttributes(
 		attribute.String("message.id", utils.AddrOrNil(event.Event.MessageId)),
-		attribute.String("reaction.type", fmt.Sprintf("%v", event.Event.ReactionType)),
 	)
+	larkeventstore.Default().CaptureReaction(ctx, larkeventstore.CurrentScope(), event)
 
 	msgID := utils.AddrOrNil(event.Event.MessageId)
 	err = h.submitReactionProcessor(ctx, msgID, event)
 	if err != nil {
 		logs.L().Ctx(ctx).Error("submit reaction processor failed", zap.String("msg_id", msgID), zap.Error(err))
+		larkeventstore.Default().RecordResolution(ctx, larkeventstore.CurrentScope(), larkeventstore.ReactionID(ctx, larkeventstore.CurrentScope(), event), larkeventstore.Resolution{Source: "executor", Status: "enqueue_failed", Error: err.Error()})
 	}
+	return nil
+}
+
+func (h *HandlerSet) MessageRecalledHandler(ctx context.Context, event *larkim.P2MessageRecalledV1) error {
+	ctx, span := otel.StartEntry(ctx, "lark.message.recalled")
+	defer span.End()
+	larkeventstore.Default().CaptureRecall(ctx, larkeventstore.CurrentScope(), event)
 	return nil
 }
 
@@ -206,9 +246,19 @@ func (h *HandlerSet) MessageReactionHandler(ctx context.Context, event *larkim.P
 // 一个已知例外。
 func (h *HandlerSet) CardActionHandler(ctx context.Context, cardAction *callback.CardActionTriggerEvent) (resp *callback.CardActionTriggerResponse, err error) {
 	ctx, span := otel.StartEntry(ctx, "lark.card_action.handle")
-	defer larkmsg.RecoverMsg(ctx, cardAction.Event.Context.OpenMessageID)
 	defer span.End()
 	defer otel.RecordErrorPtr(span, &err)
+	if cardAction == nil || cardAction.Event == nil || cardAction.Event.Context == nil ||
+		cardAction.Event.Operator == nil || cardAction.Event.Action == nil {
+		return appcardaction.ErrorToast("卡片操作失败: 无效的卡片回调"), nil
+	}
+	// A card click starts a new turn and cannot inherit a message's @ grant.
+	ctx = mutestate.WithTrigger(ctx, mutestate.Trigger{
+		ChatID:    cardAction.Event.Context.OpenChatID,
+		MessageID: cardAction.Event.Context.OpenMessageID,
+		Mentioned: false,
+	})
+	defer larkmsg.RecoverMsg(ctx, cardAction.Event.Context.OpenMessageID)
 	span.SetAttributes(
 		attribute.String("message.id", cardAction.Event.Context.OpenMessageID),
 		attribute.String("chat.id", cardAction.Event.Context.OpenChatID),
@@ -236,6 +286,14 @@ func (h *HandlerSet) CardActionHandler(ctx context.Context, cardAction *callback
 		}
 		logs.L().Ctx(ctx).Warn("dispatch card action failed", zap.Error(dispatchErr))
 		return appcardaction.ErrorToast("卡片操作失败: " + dispatchErr.Error()), nil
+	}
+	if resp != nil && resp.Card != nil {
+		if muteErr := mutestate.Check(ctx, cardAction.Event.Context.OpenChatID); muteErr != nil {
+			logs.L().Ctx(ctx).Debug("card callback update suppressed", zap.Error(muteErr))
+			filteredResp := *resp
+			filteredResp.Card = nil
+			resp = &filteredResp
+		}
 	}
 	return resp, nil
 }

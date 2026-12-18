@@ -28,6 +28,14 @@ func ReplyCardJSON(ctx context.Context, msgID string, cardData any, suffix strin
 // ReplyCardJSONReturning 同 ReplyCardJSON，但返回新发卡片的 message_id。
 // 用于发卡瞬间需要锁定一次点单流程的场景。
 func ReplyCardJSONReturning(ctx context.Context, msgID string, cardData any, suffix string, replyInThread bool) (string, error) {
+	chat, err := outboundMessageChat(ctx, msgID)
+	if err != nil {
+		return "", err
+	}
+	if err := checkReplyAllowed(ctx, msgID); err != nil {
+		return "", err
+	}
+	ctx = context.WithValue(ctx, outboundTargetKey{}, chat)
 	content, err := buildCardEntityContent(ctx, cardKitTypeCardJSON, cardData)
 	if err != nil {
 		return "", err
@@ -56,6 +64,12 @@ func CreateCardJSONByReceiveID(ctx context.Context, receiveIDType, receiveID str
 
 // CreateCardJSONByReceiveIDReturning 同 CreateCardJSONByReceiveID，但返回新发卡片的 message_id。
 func CreateCardJSONByReceiveIDReturning(ctx context.Context, receiveIDType, receiveID string, cardData any, msgID, suffix string) (string, error) {
+	if err := checkCreateAllowed(ctx, receiveIDType, receiveID); err != nil {
+		return "", err
+	}
+	if receiveIDType == "" || receiveIDType == larkim.CreateMessageV1ReceiveIDTypeChatId {
+		ctx = context.WithValue(ctx, outboundTargetKey{}, receiveID)
+	}
 	content, err := buildCardEntityContent(ctx, cardKitTypeCardJSON, cardData)
 	if err != nil {
 		return "", err
@@ -82,6 +96,9 @@ func messageIDFromReplyResp(resp *larkim.ReplyMessageResp) string {
 }
 
 func PatchCardJSON(ctx context.Context, msgID string, cardData any) error {
+	if err := checkReplyAllowed(ctx, msgID); err != nil {
+		return err
+	}
 	content := utils.MustMarshalString(cardData)
 	resp, err := lark_dal.Client().Im.V1.Message.Patch(
 		ctx,
@@ -105,6 +122,9 @@ func BuildCardEntityContent(ctx context.Context, cardData any) (string, error) {
 }
 
 func SetCardEntityStreaming(ctx context.Context, cardID string, enabled bool, sequence int) error {
+	if err := checkCardUpdateAllowed(ctx, cardID); err != nil {
+		return err
+	}
 	ctx, span := otel.Start(ctx)
 	defer span.End()
 
@@ -161,6 +181,11 @@ func CardIDFromMessageID(ctx context.Context, msgID string) (string, error) {
 	if resp.Data == nil || resp.Data.CardId == nil || strings.TrimSpace(*resp.Data.CardId) == "" {
 		return "", errors.New("empty card_id from cardkit id_convert")
 	}
+	chat, err := outboundMessageChat(ctx, msgID)
+	if err != nil {
+		return "", err
+	}
+	rememberOutboundTarget("card", *resp.Data.CardId, chat)
 	return strings.TrimSpace(*resp.Data.CardId), nil
 }
 
@@ -186,6 +211,9 @@ func buildCardEntityContent(ctx context.Context, cardType string, cardData any) 
 }
 
 func createCardEntity(ctx context.Context, cardType, data string) (string, error) {
+	if err := checkOutboundContext(ctx); err != nil {
+		return "", err
+	}
 	ctx, span := otel.Start(ctx)
 	defer span.End()
 
@@ -207,5 +235,6 @@ func createCardEntity(ctx context.Context, cardType, data string) (string, error
 	if resp.Data == nil || resp.Data.CardId == nil || *resp.Data.CardId == "" {
 		return "", errors.New("empty card_id from cardkit create")
 	}
+	rememberOutboundTarget("card", *resp.Data.CardId, outboundContextChat(ctx))
 	return *resp.Data.CardId, nil
 }

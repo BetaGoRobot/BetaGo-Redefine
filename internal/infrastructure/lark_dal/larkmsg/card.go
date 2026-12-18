@@ -41,7 +41,7 @@ func ReplyCardText(ctx context.Context, text string, msgID, suffix string, reply
 				Build(),
 		).
 		Build()
-	_, err = sendReplyMessage(ctx, req, cardContent.GetVariables()...)
+	_, err = sendReplyMessage(ctx, req, msgID, cardContent.GetVariables()...)
 	if err != nil {
 		return
 	}

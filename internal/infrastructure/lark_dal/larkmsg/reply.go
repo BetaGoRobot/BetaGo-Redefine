@@ -29,7 +29,7 @@ func ReplyMsgRawContentType(ctx context.Context, msgID, msgType, content, suffix
 			Uuid(utils.GenUUIDStr(msgID+suffix, 50)).Build(),
 	).MessageId(msgID).Build()
 
-	return sendReplyMessage(ctx, req, content)
+	return sendReplyMessage(ctx, req, msgID, content)
 }
 
 // ReplyMsgText ReplyMsgText 注意：不要传入已经Build过的文本
@@ -61,10 +61,13 @@ func ReplyMsgRawAsText(ctx context.Context, msgID, msgType, content, suffix stri
 			Uuid(utils.GenUUIDStr(msgID+suffix, 50)).Build(),
 	).MessageId(msgID).Build()
 
-	return sendReplyMessage(ctx, req, content)
+	return sendReplyMessage(ctx, req, msgID, content)
 }
 
 func PatchTextMessage(ctx context.Context, msgID, text string) error {
+	if err := checkReplyAllowed(ctx, msgID); err != nil {
+		return err
+	}
 	resp, err := lark_dal.Client().Im.V1.Message.Patch(
 		ctx,
 		larkim.NewPatchMessageReqBuilder().
@@ -116,7 +119,7 @@ func ReplyCardWithResp(ctx context.Context, cardContent *larktpl.TemplateCardCon
 		).
 		Build()
 
-	resp, err = sendReplyMessage(ctx, req, cardContent.GetVariables()...)
+	resp, err = sendReplyMessage(ctx, req, msgID, cardContent.GetVariables()...)
 	if err != nil {
 		logs.L().Ctx(ctx).Error("ReplyCard failed", zap.Error(err))
 		return nil, err

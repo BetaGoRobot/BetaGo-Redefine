@@ -20,6 +20,9 @@ import (
 //	@author kevinmatthe
 //	@update 2025-06-05 13:23:46
 func PatchCard(ctx context.Context, cardContent *larktpl.TemplateCardContent, msgID string) (err error) {
+	if err := checkReplyAllowed(ctx, msgID); err != nil {
+		return err
+	}
 	newCtx := context.WithoutCancel(ctx)
 	_, span := otel.Start(newCtx)
 	span.SetAttributes(

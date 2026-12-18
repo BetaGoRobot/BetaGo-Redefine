@@ -132,6 +132,14 @@ func (s *CardJSONEntityStream) remember(cardID string, sequence int, streamingEn
 }
 
 func ReplyStreamingCardJSONEntityWithResp(ctx context.Context, cardData any, msgID, suffix string, replyInThread bool) (*larkim.ReplyMessageResp, string, error) {
+	chat, err := outboundMessageChat(ctx, msgID)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := checkReplyAllowed(ctx, msgID); err != nil {
+		return nil, "", err
+	}
+	ctx = context.WithValue(ctx, outboundTargetKey{}, chat)
 	content, cardID, err := BuildCardJSONEntityContent(ctx, cardData)
 	if err != nil {
 		return nil, "", err
@@ -163,6 +171,9 @@ func CreateCardJSONEntity(ctx context.Context, cardData any) (string, error) {
 }
 
 func UpdateCardJSONEntity(ctx context.Context, cardID string, cardData any, sequence int) error {
+	if err := checkCardUpdateAllowed(ctx, cardID); err != nil {
+		return err
+	}
 	ctx, span := otel.Start(ctx)
 	defer span.End()
 
