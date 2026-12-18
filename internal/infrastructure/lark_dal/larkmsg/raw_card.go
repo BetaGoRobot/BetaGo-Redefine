@@ -23,6 +23,9 @@ func CreateRawCardByReceiveID(ctx context.Context, receiveIDType, receiveID, con
 }
 
 func PatchRawCard(ctx context.Context, msgID, content string) (err error) {
+	if err := checkReplyAllowed(ctx, msgID); err != nil {
+		return err
+	}
 	resp, err := lark_dal.Client().Im.V1.Message.Patch(
 		ctx,
 		larkim.NewPatchMessageReqBuilder().

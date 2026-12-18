@@ -205,12 +205,18 @@ func SendAndReplyStreamingCardReturning(ctx context.Context, msg *larkim.EventMe
 	if msg == nil || msg.MessageId == nil {
 		return "", errors.New("nil message")
 	}
+	if msg.ChatId != nil && *msg.ChatId != "" {
+		ctx = context.WithValue(ctx, outboundTargetKey{}, *msg.ChatId)
+	}
 
 	pusher := newStreamingCardPusher(ctx)
 	defer pusher.Stop()
 
 	var initialText string
 	for data := range msgSeq {
+		if err := checkOutboundContext(ctx); err != nil {
+			return "", err
+		}
 		chunk := streamingChunkText(data)
 		if strings.TrimSpace(chunk) == "" {
 			continue
@@ -327,7 +333,7 @@ func createMsgRawContentTypeByReceiveID(ctx context.Context, receiveIDType, rece
 		).
 		Build()
 
-	return sendCreateMessage(ctx, req, recordContents...)
+	return sendCreateMessage(ctx, req, receiveIDType, receiveID, recordContents...)
 }
 
 func streamingChunkText(data *ark_dal.ModelStreamRespReasoning) string {
@@ -379,10 +385,21 @@ func createStreamingCardEntity(ctx context.Context, cardData any) (string, error
 }
 
 func replyStreamingCardEntity(ctx context.Context, msgID, cardID, suffix string, replyInThread bool) (*larkim.ReplyMessageResp, error) {
+	chat, err := outboundMessageChat(ctx, msgID)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkReplyAllowed(ctx, msgID); err != nil {
+		return nil, err
+	}
+	rememberOutboundTarget("card", cardID, chat)
 	return ReplyMsgRawContentType(ctx, msgID, larkim.MsgTypeInteractive, larkcard.NewCardEntityContent(cardID).String(), suffix, replyInThread)
 }
 
 func updateStreamingCardContent(ctx context.Context, update streamingContentUpdate) error {
+	if err := checkCardUpdateAllowed(ctx, update.CardID); err != nil {
+		return err
+	}
 	content := utils.MustMarshalString(map[string]string{"content": update.Content})
 	resp, err := lark_dal.Client().Cardkit.V1.CardElement.Content(
 		ctx,
@@ -408,6 +425,9 @@ func updateStreamingCardContent(ctx context.Context, update streamingContentUpda
 }
 
 func updateStreamingCard(ctx context.Context, update streamingContentUpdate) error {
+	if err := checkCardUpdateAllowed(ctx, update.CardID); err != nil {
+		return err
+	}
 	resp, err := lark_dal.Client().Cardkit.V1.CardElement.Content(
 		ctx,
 		larkcardkit.NewContentCardElementReqBuilder().
@@ -432,6 +452,9 @@ func updateStreamingCard(ctx context.Context, update streamingContentUpdate) err
 }
 
 func setStreamingCardMode(ctx context.Context, update streamingSettingsUpdate) error {
+	if err := checkCardUpdateAllowed(ctx, update.CardID); err != nil {
+		return err
+	}
 	settings := larkcard.DisableCardStreaming().String()
 	if update.StreamingMode {
 		settings = larkcard.EnableCardStreaming().String()

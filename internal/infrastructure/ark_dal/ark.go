@@ -19,10 +19,11 @@ import (
 )
 
 var (
-	client        *arkruntime.Client
-	arkConfig     *config.ArkConfig
-	disableReason string
-	warnOnce      sync.Once
+	client          *arkruntime.Client
+	memeQueryClient *arkruntime.Client
+	arkConfig       *config.ArkConfig
+	disableReason   string
+	warnOnce        sync.Once
 )
 
 var errUnavailable = errors.New("ark runtime unavailable")
@@ -37,7 +38,14 @@ func Init(config *config.ArkConfig, resolvers ...ModelOptionsResolver) {
 		return
 	}
 	arkConfig = config
-	client = arkruntime.NewClientWithApiKey(config.APIKey)
+	client = arkruntime.NewClientWithApiKey(config.APIKey,
+		arkruntime.WithHTTPClient(newArkHTTPClient()),
+		arkruntime.WithRetryTimes(1),
+	)
+	memeQueryClient = arkruntime.NewClientWithApiKey(config.APIKey,
+		arkruntime.WithHTTPClient(newMemeQueryHTTPClient()),
+		arkruntime.WithRetryTimes(1),
+	)
 	disableReason = ""
 }
 
@@ -80,7 +88,7 @@ func runtimeClient() (*arkruntime.Client, *config.ArkConfig, error) {
 func CreateResponses(ctx context.Context, body *responses.ResponsesRequest, scope llmusage.Scope) (*responses.ResponseObject, error) {
 	ctx, span := otel.StartNamed(ctx, "ark.responses.create")
 	defer span.End()
-	runtime, cfg, err := runtimeClient()
+	runtime, cfg, err := runtimeClientForScope(scope)
 	if err != nil {
 		otel.RecordError(span, err)
 		return nil, err
@@ -111,6 +119,14 @@ func CreateResponses(ctx context.Context, body *responses.ResponsesRequest, scop
 	}
 	recordResponseUsage(ctx, scope, bodyModel(body), llmusage.KindResponses, resp, err)
 	return resp, err
+}
+
+func runtimeClientForScope(scope llmusage.Scope) (*arkruntime.Client, *config.ArkConfig, error) {
+	runtime, cfg, err := runtimeClient()
+	if err == nil && scope.Source == "meme_reply_query" && memeQueryClient != nil {
+		runtime = memeQueryClient
+	}
+	return runtime, cfg, err
 }
 
 func CreateResponsesStream(ctx context.Context, body *responses.ResponsesRequest, scope llmusage.Scope) (*arkutils.ResponsesStreamReader, error) {

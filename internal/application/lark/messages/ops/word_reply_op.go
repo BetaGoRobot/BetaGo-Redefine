@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/infrastructure/otel"
+	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/larkforward"
 	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/logs"
 	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/utils"
 	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/xhandler"
@@ -54,6 +55,10 @@ func (r *WordReplyMsgOperator) PreRun(ctx context.Context, event *larkim.P2Messa
 	defer span.End()
 	defer otel.RecordErrorPtr(span, &err)
 
+	if event != nil && event.Event != nil && event.Event.Message != nil &&
+		event.Event.Message.MessageType != nil && *event.Event.Message.MessageType == larkforward.Type {
+		return skipStage(r.Name(), "quoted merged-forward history")
+	}
 	if err := skipIfCommand(ctx, r.Name(), event); err != nil {
 		return err
 	}
@@ -71,6 +76,10 @@ func (r *WordReplyMsgOperator) Run(ctx context.Context, event *larkim.P2MessageR
 	defer span.End()
 	defer otel.RecordErrorPtr(span, &err)
 
+	if event != nil && event.Event != nil && event.Event.Message != nil &&
+		event.Event.Message.MessageType != nil && *event.Event.Message.MessageType == larkforward.Type {
+		return skipStage(r.Name(), "quoted merged-forward history")
+	}
 	msg := messageText(ctx, event)
 	var replyItem *xmodel.ReplyNType
 	// 检查定制化逻辑, Key为GuildID, 拿到GUI了dID下的所有SubStr配置

@@ -123,7 +123,7 @@ func (d *Decider) getIntentReplyThreshold(ctx context.Context, chatID, openID st
 			return threshold
 		}
 	}
-	return 70
+	return 90
 }
 
 func (d *Decider) getIntentFallbackRate(ctx context.Context, chatID, openID string) int {

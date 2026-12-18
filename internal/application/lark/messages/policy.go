@@ -2,12 +2,15 @@ package messages
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/application/lark/command"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/application/lark/messages/ops"
+	"github.com/BetaGoRobot/BetaGo-Redefine/internal/application/lark/mutestate"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/infrastructure/lark_dal/larkchat"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/infrastructure/lark_dal/larkmsg"
+	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/larkforward"
 	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/logs"
 	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/xhandler"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
@@ -15,6 +18,8 @@ import (
 )
 
 const messagePolicyRestrictedExtraKey = "message_policy.chat_restricted"
+
+var messagePolicyMuteCheck = mutestate.Check
 
 var messagePolicyModerationPermission = func(ctx context.Context, chatID string) (string, error) {
 	chat, err := larkchat.GetChatInfoCache(ctx, chatID)
@@ -36,9 +41,18 @@ func allowMessageStage(ctx context.Context, stage xhandler.Stage[larkim.P2Messag
 		return true
 	}
 
-	isCommand := command.LarkRootCommand.IsCommand(ctx, larkmsg.PreGetTextMsg(ctx, event).GetText())
+	isForwarded := event != nil && event.Event != nil && event.Event.Message != nil &&
+		event.Event.Message.MessageType != nil && *event.Event.Message.MessageType == larkforward.Type
+	// Commands inside forwarded history belong to the quoted speakers.
+	isCommand := !isForwarded && command.LarkRootCommand.IsCommand(ctx, larkmsg.PreGetTextMsg(ctx, event).GetText())
 	if isCommand && meta != nil {
 		meta.SetIsCommand(true)
+	}
+	if err := messagePolicyMuteCheck(ctx, messagePolicyChatID(event, meta)); err != nil {
+		if !errors.Is(err, mutestate.ErrMuted) {
+			logs.L().Ctx(ctx).Warn("get mute state for message policy failed", zap.Error(err))
+		}
+		return false
 	}
 	restricted := messagePolicyChatRestricted(ctx, event, meta)
 

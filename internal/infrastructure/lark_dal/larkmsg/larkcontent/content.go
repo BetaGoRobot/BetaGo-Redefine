@@ -2,7 +2,9 @@ package larkcontent
 
 import (
 	"iter"
+	"strings"
 
+	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/larkforward"
 	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/logs"
 	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/utils"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
@@ -61,6 +63,22 @@ type postMsg struct {
 func Trans2Item(msgType, content string) (itemList iter.Seq[*Item]) {
 	return func(yield func(*Item) bool) {
 		switch msgType {
+		case larkforward.Type:
+			res, err := utils.UnmarshalStringGeneric[larkforward.Content](content)
+			text := ""
+			if err == nil {
+				if res != nil {
+					text = res.Text
+				}
+			} else if trimmed := strings.TrimSpace(content); trimmed != "" && !strings.HasPrefix(trimmed, "{") {
+				// Historical RawMessage stores the text extracted at ingress.
+				text = content
+			}
+			if text != "" {
+				if !yield(&Item{Tag: "text", Content: text}) {
+					return
+				}
+			}
 		case "text": // text是处理过的，直接返回
 			if !yield(&Item{Tag: "text", Content: content}) {
 				return

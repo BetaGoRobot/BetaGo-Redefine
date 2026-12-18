@@ -59,6 +59,9 @@ func SendEphemeralCard(ctx context.Context, chatID, openID string, cardData any)
 	if openID == "" {
 		return "", fmt.Errorf("ephemeral open_id is required")
 	}
+	if err := checkCreateAllowed(ctx, "chat_id", chatID); err != nil {
+		return "", err
+	}
 
 	apiResp, err := ephemeralAPIPost(ctx, ephemeralSendPath, sendEphemeralMessageReq{
 		ChatID:  chatID,

@@ -113,7 +113,7 @@ func RegisterLarkCommands(root *xcommand.Command[*larkim.P2MessageReceiveV1]) *x
 		AddSubCommand(
 			newCmd("image", larkCommandNilFunc).
 				AddDescription("图片词库管理").
-				AddExamples("/image add --url=https://example.com/demo.png", "/image get").
+				AddExamples("/image add --url=https://example.com/demo.png", "/image get", "/image get --page=2").
 				AddSubCommand(
 					newTypedCmd("add", handlers.ImageAdd),
 				).

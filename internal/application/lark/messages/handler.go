@@ -15,6 +15,7 @@ import (
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/application/lark/conversationeval"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/application/lark/messages/ops"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/application/lark/messages/recording"
+	"github.com/BetaGoRobot/BetaGo-Redefine/internal/application/lark/mutestate"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/infrastructure/lark_dal/larkchat"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/infrastructure/lark_dal/larkmsg"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/infrastructure/lark_dal/larkuser"
@@ -247,6 +248,12 @@ func (h *MessageHandler) contextForEvent(
 	chatID := ""
 	if event.Event.Message != nil && event.Event.Message.ChatId != nil {
 		chatID = *event.Event.Message.ChatId
+	}
+	if message := event.Event.Message; message != nil {
+		ctx = mutestate.WithTrigger(ctx, mutestate.Trigger{
+			ChatID: chatID, MessageID: utils.AddrOrNil(message.MessageId),
+			Mentioned: larkmsg.IsMentioned(message.Mentions),
+		})
 	}
 	agentCardHolder := h.agentCardService.Load()
 	if agentCardHolder != nil && agentCardHolder.service != nil &&

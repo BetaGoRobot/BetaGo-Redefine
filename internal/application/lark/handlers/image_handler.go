@@ -13,7 +13,6 @@ import (
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/infrastructure/lark_dal"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/infrastructure/lark_dal/larkimg"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/infrastructure/lark_dal/larkmsg"
-	"github.com/BetaGoRobot/BetaGo-Redefine/internal/infrastructure/lark_dal/larkmsg/larktpl"
 	"github.com/BetaGoRobot/BetaGo-Redefine/internal/infrastructure/otel"
 	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/logs"
 	"github.com/BetaGoRobot/BetaGo-Redefine/pkg/utils"
@@ -36,7 +35,9 @@ type ImageAddArgs struct {
 }
 
 type (
-	ImageGetArgs    struct{}
+	ImageGetArgs struct {
+		Page int `json:"page"`
+	}
 	ImageDeleteArgs struct {
 		ImgKey string         `json:"img_key"`
 		Type   ImageAssetType `json:"type"`
@@ -44,8 +45,11 @@ type (
 )
 
 type (
-	imageAddHandler    struct{}
-	imageGetHandler    struct{}
+	imageAddHandler struct{}
+	imageGetHandler struct {
+		store  imageListStore
+		sender imageListSender
+	}
 	imageDeleteHandler struct{}
 )
 
@@ -204,55 +208,6 @@ func (imageAddHandler) Handle(ctx context.Context, data *larkim.P2MessageReceive
 	}
 	metaData.SetExtra(imageActionToolResultKey, "图片素材添加成功")
 	return nil
-}
-
-func (imageGetHandler) ParseCLI(args []string) (ImageGetArgs, error) {
-	return ImageGetArgs{}, nil
-}
-
-func (imageGetHandler) ParseTool(raw string) (ImageGetArgs, error) {
-	if err := parseEmptyToolArgs(raw); err != nil {
-		return ImageGetArgs{}, err
-	}
-	return ImageGetArgs{}, nil
-}
-
-func (imageGetHandler) ToolSpec() xcommand.ToolSpec {
-	return xcommand.ToolSpec{
-		Name:   "image_get",
-		Desc:   "查看当前群聊已登记的图片素材",
-		Params: arktools.NewParams("object"),
-	}
-}
-
-func (imageGetHandler) Handle(ctx context.Context, data *larkim.P2MessageReceiveV1, metaData *xhandler.BaseMetaData, arg ImageGetArgs) (err error) {
-	ctx, span := otel.Start(ctx)
-	span.SetAttributes(otel.PreviewAttrs("event", larkcore.Prettify(data), 256)...)
-	defer span.End()
-	defer func() { otel.RecordError(span, err) }()
-	logs.L().Ctx(ctx).Info("replyGetHandler", zap.Any("args", arg))
-	ChatID := currentChatID(data, metaData)
-
-	lines := make([]map[string]string, 0)
-	ins := query.Q.ReactImageMeterial
-	resList, err := ins.WithContext(ctx).Where(ins.GuildID.Eq(ChatID)).Find()
-	for _, res := range resList {
-		if res.GuildID == ChatID {
-			lines = append(lines, map[string]string{
-				"title1": res.Type,
-				"title2": fmt.Sprintf("![picture](%s)", getImageKeyByStickerKey(res.FileID)),
-			})
-		}
-	}
-	cardContent := larktpl.NewCardContent(
-		ctx,
-		larktpl.TwoColSheetTemplate,
-	).
-		AddVariable("title1", "Type").
-		AddVariable("title2", "Picture").
-		AddVariable("table_raw_array_1", lines)
-
-	return sendCompatibleCard(ctx, data, metaData, cardContent, "_replyGet", false)
 }
 
 func (imageDeleteHandler) ParseCLI(args []string) (ImageDeleteArgs, error) {
@@ -539,6 +494,7 @@ func (imageAddHandler) CommandExamples() []string {
 func (imageGetHandler) CommandExamples() []string {
 	return []string{
 		"/image get",
+		"/image get --page=2",
 	}
 }
 

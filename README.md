@@ -31,6 +31,7 @@ BetaGo-Redefine 是一个基于 Go 的智能聊天机器人系统，目前主要
 - 飞书事件驱动机器人主服务，接收消息、表情反应、卡片回调等事件
 - 基于火山方舟模型的聊天、推理、图片输入处理和工具调用
 - 历史消息记录、分块归档、OpenSearch 检索与群聊上下文召回
+- [梗知识参考召回](docs/architecture/meme-references.md)，使用 Milvus 检索梗库候选，并记录召回与采用情况
 - `todo` 与 `schedule` 两套任务能力，支持一次性提醒、cron 任务和定时执行工具
 - 运行时配置管理、功能开关管理、智能频控、消息撤回/禁言等运营能力
 - 图片词库、回复词库、音乐卡片、金价/A 股查询、词云和活跃度分析等插件能力
@@ -127,6 +128,14 @@ flowchart LR
 当前架构审查、已存在的治理能力及优化优先级见 [2026-09-08 架构审查](./docs/architecture/2026-09-08-architecture-review.md)。生命周期决策见 [ADR 0001](./docs/adr/0001-runtime-lifecycle.md)。
 
 ## 快速开始
+
+### Docker Compose 部署条件
+
+[部署编排](./deploy/docker-compose.yaml) 启动 PostgreSQL、Redis、老架构机器人和 WebUI。从空环境部署时，先准备数据库基础结构、功能依赖和 WebUI 访问入口。
+
+- **PostgreSQL 初始化。** Compose 挂载的 [数据库脚本](./script/migrations) 是面向已有库的增量迁移。按默认编排启动空数据卷时，第 001 条迁移会因缺少 `betago` schema 而失败。仅创建 schema 仍会在第 008 条迁移因缺少 `betago.function_enablings` 而失败。先准备完整的老架构数据库基础结构，再执行增量迁移。
+- **外部依赖与凭据。** 配置飞书应用和方舟模型凭据。OpenSearch 提供历史消息检索、话题召回和群统计，MinIO 和网易云 API 按媒体与音乐功能配置。启用[梗知识参考召回](./docs/architecture/meme-references.md)时，还需要配置 Milvus 并完成首次语料发布。
+- **WebUI 访问。** 示例依赖同一 Docker 网络中的外部 Traefik 转发。直接在宿主机访问时，为 `webui` 配置宿主端口，例如仅绑定到 `127.0.0.1`。环境变量和鉴权设置见[部署说明](./deploy/README.md)。
 
 ### 1. 环境准备
 

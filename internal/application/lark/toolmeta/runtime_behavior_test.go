@@ -159,8 +159,8 @@ func TestLookupRuntimeBehaviorForRegisteredTools(t *testing.T) {
 			wantRequiresApproval:  true,
 			wantCompatibleOutput:  true,
 			wantResultKey:         "image_get_result",
-			wantPlaceholderOutput: "已发起审批，等待确认后发送图片素材卡片。",
-			wantApprovalTitle:     "审批发送图片素材卡片",
+			wantPlaceholderOutput: "已发起审批，等待确认后发送一页图片或表情包素材。",
+			wantApprovalTitle:     "审批发送素材列表",
 		},
 		{
 			name:                  "config_list",

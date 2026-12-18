@@ -53,7 +53,7 @@ func (muteHandler) ParseTool(raw string) (MuteArgs, error) {
 func (muteHandler) ToolSpec() xcommand.ToolSpec {
 	return xcommand.ToolSpec{
 		Name: "mute_robot",
-		Desc: "为机器人设置或解除禁言.当用户要求机器人说话时，可以先尝试调用此函数取消禁言。当用户要求机器人闭嘴或者不要说话时，需要调用此函数设置禁言",
+		Desc: "用户要求机器人闭嘴或不要说话时设置禁言；仅在用户明确要求解除禁言时取消。真实 @ 本机器人的请求可以回应且不解除禁言，无需为了回应而取消禁言。设置成功后当前请求停止所有消息输出。",
 		Params: arktools.NewParams("object").
 			AddProp("time", &arktools.Prop{
 				Type: "string",
@@ -83,21 +83,26 @@ func (muteHandler) Handle(ctx context.Context, event *larkim.P2MessageReceiveV1,
 	if chatID == "" {
 		return errors.New("chat_id is required")
 	}
+	client := redis.GetRedisClient()
+	if client == nil {
+		return errors.New("Redis client unavailable for mute state")
+	}
 
 	if arg.Cancel {
 		// 取消禁言
 		// 先检查是否已经取消禁言
-		if ext, err := redis.GetRedisClient().
+		if ext, err := client.
 			Exists(ctx, MuteRedisKey(chatID)).Result(); err != nil {
 			return err
 		} else if ext == 0 {
 			res = "没有禁言，不需要取消, 直接发言即可"
 			return nil // Do nothing
 		}
-		if err := redis.GetRedisClient().Del(ctx, MuteRedisKey(chatID)).Err(); err != nil {
+		if err := client.Del(ctx, MuteRedisKey(chatID)).Err(); err != nil {
 			return err
 		}
 		res = "禁言已取消"
+		return nil
 	} else if arg.Time != "" {
 		muteTimeDuration, err = time.ParseDuration(arg.Time)
 		if err != nil {
@@ -106,15 +111,15 @@ func (muteHandler) Handle(ctx context.Context, event *larkim.P2MessageReceiveV1,
 	} else {
 		muteTimeDuration = time.Minute * 3 // 默认三分钟
 	}
-	if muteTimeDuration > 0 {
-		if err := redis.GetRedisClient().
-			Set(ctx, MuteRedisKey(chatID), 1, muteTimeDuration).
-			Err(); err != nil {
-			return err
-		}
-		res = "已启用" + muteTimeDuration.String() + "禁言"
+	if muteTimeDuration <= 0 {
+		return errors.New("mute duration must be positive")
 	}
-	return sendCompatibleText(ctx, event, metaData, res, "_mute", true)
+	if err := client.Set(ctx, MuteRedisKey(chatID), 1, muteTimeDuration).Err(); err != nil {
+		return err
+	}
+	mutestate.SuppressCurrent(ctx)
+	res = "已启用" + muteTimeDuration.String() + "禁言"
+	return nil
 }
 
 func resolveMuteApprovalTitle(arg MuteArgs) string {
