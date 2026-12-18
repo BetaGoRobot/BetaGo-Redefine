@@ -1,4 +1,5 @@
-FROM golang:alpine AS prebuild
+# Alpine 3.23 supplies the vips7 compatibility headers required by bimg.
+FROM golang:1.26.8-alpine3.23 AS prebuild
 
 ENV GO111MODULE="auto"
 
