@@ -42,7 +42,7 @@ require (
 	github.com/sourcegraph/conc v0.3.0
 	github.com/stretchr/testify v1.12.1
 	github.com/tmc/langchaingo v0.1.18
-	github.com/volcengine/volcengine-go-sdk v1.2.75
+	github.com/volcengine/volcengine-go-sdk v1.2.76
 	github.com/yanyiwu/gojieba v1.4.7
 	go.opentelemetry.io/contrib/bridges/otelzap v0.21.1
 	go.opentelemetry.io/otel v1.48.0
