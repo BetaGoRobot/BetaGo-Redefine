@@ -16,7 +16,7 @@ require (
 	github.com/eko/gocache/store/go_cache/v4 v4.2.10
 	github.com/enescakir/emoji v1.0.0
 	github.com/go-ego/gse v1.3.4
-	github.com/go-openapi/runtime v0.35.0
+	github.com/go-openapi/runtime v0.36.0
 	github.com/go-resty/resty/v2 v2.17.2
 	github.com/gotify/go-api-client/v2 v2.0.4
 	github.com/h2non/bimg v1.1.9
@@ -66,7 +66,7 @@ require (
 	github.com/cenkalti/backoff/v7 v7.0.3 // indirect
 	github.com/go-openapi/core/json v0.0.5 // indirect
 	github.com/go-openapi/go-yaml v0.0.8 // indirect
-	github.com/go-openapi/runtime/server-middleware v0.35.0 // indirect
+	github.com/go-openapi/runtime/server-middleware v0.36.0 // indirect
 	github.com/go-openapi/swag/cmdutils v0.28.0 // indirect
 	github.com/go-openapi/swag/netutils v0.28.0 // indirect
 	github.com/go-openapi/swag/pools v0.31.0 // indirect
