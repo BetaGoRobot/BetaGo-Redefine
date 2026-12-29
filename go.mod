@@ -7,7 +7,7 @@ require (
 	github.com/RealAlexandreAI/json-repair v0.0.20
 	github.com/VictoriaMetrics/metrics v1.45.1
 	github.com/alicebob/miniredis/v2 v2.41.0
-	github.com/bytedance/gg v1.1.0
+	github.com/bytedance/gg v1.2.0
 	github.com/bytedance/mockey v1.4.8
 	github.com/bytedance/sonic v1.16.0
 	github.com/defensestation/osquery v1.0.0
