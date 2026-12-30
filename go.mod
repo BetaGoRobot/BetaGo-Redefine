@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/BetaGoRobot/go_utils v0.0.4
-	github.com/RealAlexandreAI/json-repair v0.0.20
+	github.com/RealAlexandreAI/json-repair v0.0.22
 	github.com/VictoriaMetrics/metrics v1.45.1
 	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/bytedance/gg v1.2.0
